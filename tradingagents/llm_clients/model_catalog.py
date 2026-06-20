@@ -101,6 +101,20 @@ MODEL_OPTIONS: ProviderModeOptions = {
             ("Custom model ID", "custom"),
         ],
     },
+    "minimax": {
+        "quick": [
+            ("MiniMax M3 - Latest flagship reasoning model", "MiniMax-M3"),
+            ("MiniMax M2.7 - Previous flagship", "MiniMax-M2.7"),
+            ("MiniMax M2.7 Highspeed - Fast variant", "MiniMax-M2.7-highspeed"),
+            ("Custom model ID", "custom"),
+        ],
+        "deep": [
+            ("MiniMax M3 - Latest flagship reasoning model", "MiniMax-M3"),
+            ("MiniMax M2.7 - Previous flagship", "MiniMax-M2.7"),
+            ("MiniMax M2.5 - Stable reasoning", "MiniMax-M2.5"),
+            ("Custom model ID", "custom"),
+        ],
+    },
     # OpenRouter: fetched dynamically. Azure: any deployed model name.
     "ollama": {
         "quick": [

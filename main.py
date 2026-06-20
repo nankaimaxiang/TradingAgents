@@ -21,8 +21,8 @@ config = DEFAULT_CONFIG.copy()
 
 # ---- MiniMax 配置（通过 OpenAI 兼容接口接入）----
 config["llm_provider"] = "minimax"
-config["deep_think_llm"] = "MiniMax-M2.5"
-config["quick_think_llm"] = "MiniMax-M2.5"
+config["deep_think_llm"] = "MiniMax-M2.7-highspeed"
+config["quick_think_llm"] = "MiniMax-M2.7-highspeed"
 config["backend_url"] = "https://api.minimax.chat/v1"
 # --------------------------------------------------
 
@@ -38,8 +38,8 @@ config["data_vendors"] = {
 }
 
 # ── 目标股票配置 ──────────────────────────────────
-TICKER = "001270.SZ"       # 铖昌科技
-TRADE_DATE = "2026-06-06"  # 分析日期
+TICKER = "000725.SZ"       # 京东方A
+TRADE_DATE = "2026-06-20"  # 分析日期
 # ─────────────────────────────────────────────────
 
 # ── 股票背景知识补充（注入给所有 Agent）────────────
@@ -370,6 +370,24 @@ def _clean(text: str) -> str:
     text = _re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
+
+def _similarity_ratio(a: str, b: str) -> float:
+    """计算两段文本的相似度（0~1）。
+    
+    取较短文本中随机抽样的若干行，检查有多少比例的行出现在较长文本中，
+    作为近似相似度。速度快、无需额外依赖。
+    """
+    if not a or not b:
+        return 0.0
+    lines_a = [l.strip() for l in a.splitlines() if len(l.strip()) > 20]
+    lines_b = set(l.strip() for l in b.splitlines() if len(l.strip()) > 20)
+    if not lines_a or not lines_b:
+        return 0.0
+    # 最多采样 40 行
+    sample = lines_a[:40]
+    matched = sum(1 for l in sample if l in lines_b)
+    return matched / len(sample)
+
 output_dir = Path(__file__).parent / "output"
 output_dir.mkdir(exist_ok=True)
 
@@ -475,22 +493,83 @@ else:
 
 title_name = f"{STOCK_NAME}（{TICKER}）" if STOCK_NAME else TICKER
 
-# ── 结论摘要区：避免重复 ──────────────────────────────────────────────
-# final_decision_raw  = Portfolio Manager 最终综合决策（含执行摘要、投资逻辑、目标价）
-# invest_judge        = 多空辩论裁判裁决（侧重多空论点对比与裁决依据）
-# investment_plan     = 风险顾问综合方案（侧重仓位/止损/止盈/行动计划）
-# risk_judge          = 风险讨论裁判裁决（侧重三方风险顾问综合结论）
+# ── 结论摘要区：去重检测 ──────────────────────────────────────────────
+# LLM 有时会将相同内容输出到不同状态字段，导致报告中同一内容出现多次。
+# 下面做三组相似度检测，决定摘要区是否展示某字段，以及详细区是否简化。
 #
-# 去重策略：
-#   - 顶部"最终决策"只展示 final_decision_raw（最终裁决，最简洁）
-#   - "多空辩论裁决"展示 invest_judge（辩论焦点与裁决逻辑）
-#   - "风险管理方案"展示 investment_plan（具体行动计划）
-#   - risk_judge 内容与 investment_plan 高度重叠，移至详细过程区而非摘要区
+# 字段语义：
+#   final_decision_raw  = Portfolio Manager 最终综合决策
+#   invest_judge        = 多空辩论裁判裁决
+#   investment_plan     = 风险顾问综合方案（仓位/止损/止盈/行动计划）
+#   risk_judge          = 风险讨论裁判裁决
 # ─────────────────────────────────────────────────────────────────────
+_DEDUP_THRESHOLD = 0.55  # 相似度 ≥ 此值视为高度重复
+
+# 检测1：investment_plan 是否与 invest_judge 高度重复
+_plan_judge_sim = _similarity_ratio(investment_plan, invest_judge)
+_plan_is_dup = _plan_judge_sim >= _DEDUP_THRESHOLD
+
+# 检测2：risk_judge 是否与 final_decision_raw 高度重复
+_risk_final_sim = _similarity_ratio(risk_judge, final_decision_raw)
+_risk_is_dup = _risk_final_sim >= _DEDUP_THRESHOLD
+
+# 检测3：invest_judge 是否与 final_decision_raw 高度重复
+_judge_final_sim = _similarity_ratio(invest_judge, final_decision_raw)
+_judge_is_dup = _judge_final_sim >= _DEDUP_THRESHOLD
+
+print(f"\n📊 去重检测 → investment_plan≈invest_judge: {_plan_judge_sim:.0%}({'重复，跳过' if _plan_is_dup else '保留'})"
+      f"  risk_judge≈final_decision: {_risk_final_sim:.0%}({'重复，简化' if _risk_is_dup else '保留'})"
+      f"  invest_judge≈final_decision: {_judge_final_sim:.0%}({'重复，简化' if _judge_is_dup else '保留'})")
+
+# ── 构建摘要区（去重后） ──────────────────────────────────────────────
+# 规则：
+#  ① 顶部"最终决策"：始终展示 final_decision_raw
+#  ② "多空辩论裁决"：若 invest_judge 与 final_decision_raw 高度重复，则跳过；否则展示
+#  ③ "风险管理方案"：若 investment_plan 与 invest_judge 高度重复，则跳过；否则展示
+# ─────────────────────────────────────────────────────────────────────
+_summary_sections = []
+
+if not _judge_is_dup:
+    _summary_sections.append(
+        "### 多空辩论裁决\n\n" + invest_judge + "\n\n---"
+    )
+
+if not _plan_is_dup:
+    _summary_sections.append(
+        "### 风险管理方案\n\n" + investment_plan + "\n\n---"
+    )
+
+_summary_block = ("\n\n" + "\n\n".join(_summary_sections)) if _summary_sections else ""
+
+# ── 构建详细区 "风险讨论裁决" 节（去重后） ────────────────────────────
+# 若 risk_judge 与 final_decision_raw 高度重复，仅展示简短提示；否则完整展示
+if _risk_is_dup:
+    _risk_judge_block = (
+        "> 风险讨论裁决内容与顶部【最终决策】高度一致，已折叠。"
+        " 请参阅报告顶部「⚡ 结论摘要 → 最终决策」章节。"
+    )
+else:
+    _risk_judge_block = risk_judge
+
+# ── 目录编号（固定，无论去重与否详细区章节编号不变）────────────────────
+_toc = """\
+1. [技术面分析](#1-技术面分析)
+2. [新闻情绪分析](#2-新闻情绪分析)
+3. [社交媒体情绪](#3-社交媒体情绪)
+4. [基本面分析](#4-基本面分析)
+5. [多空辩论 — 多头论点](#5-多空辩论--多头论点)
+6. [多空辩论 — 审慎顾问论点](#6-多空辩论--审慎顾问论点)
+7. [交易员初步方案](#7-交易员初步方案)
+8. [风险讨论 — 成长型顾问](#8-风险讨论--成长型顾问)
+9. [风险讨论 — 稳健型顾问](#9-风险讨论--稳健型顾问)
+10. [风险讨论 — 均衡型顾问](#10-风险讨论--均衡型顾问)
+11. [风险讨论裁决](#11-风险讨论裁决)"""
+
+_name_meta = ("  ｜  **股票名称**：" + STOCK_NAME) if STOCK_NAME else ""
 
 md_content = f"""# {title_name} 投资分析报告
 
-> **股票代码**：{TICKER}{"  ｜  **股票名称**：" + STOCK_NAME if STOCK_NAME else ""} ｜ **分析日期**：{TRADE_DATE} ｜ **生成时间**：{now_str}
+> **股票代码**：{TICKER}{_name_meta} ｜ **分析日期**：{TRADE_DATE} ｜ **生成时间**：{now_str}
 
 ---
 
@@ -507,32 +586,11 @@ md_content = f"""# {title_name} 投资分析报告
 {final_decision_raw}
 
 ---
-
-### 多空辩论裁决
-
-{invest_judge}
-
----
-
-### 风险管理方案
-
-{investment_plan}
-
----
+{_summary_block}
 
 ## 📋 目录（详细分析过程）
 
-1. [技术面分析](#1-技术面分析)
-2. [新闻情绪分析](#2-新闻情绪分析)
-3. [社交媒体情绪](#3-社交媒体情绪)
-4. [基本面分析](#4-基本面分析)
-5. [多空辩论 — 多头论点](#5-多空辩论--多头论点)
-6. [多空辩论 — 审慎顾问论点](#6-多空辩论--审慎顾问论点)
-7. [交易员初步方案](#7-交易员初步方案)
-8. [风险讨论 — 成长型顾问](#8-风险讨论--成长型顾问)
-9. [风险讨论 — 稳健型顾问](#9-风险讨论--稳健型顾问)
-10. [风险讨论 — 均衡型顾问](#10-风险讨论--均衡型顾问)
-11. [风险讨论裁决](#11-风险讨论裁决)
+{_toc}
 
 ---
 
@@ -598,7 +656,7 @@ md_content = f"""# {title_name} 投资分析报告
 
 ## 11. 风险讨论裁决
 
-{risk_judge}
+{_risk_judge_block}
 
 ---
 

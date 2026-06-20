@@ -1,15 +1,15 @@
 ---
 name: stock-analysis
-description: 使用 TradingAgents 多智能体框架对 A 股/科创板股票进行完整的多维度投资分析，包括技术面、基本面、新闻情绪、多空辩论和最终决策。当用户说"分析一下XX股票"、"帮我看看XXX"、"分析一下XXX（股票代码）"、"给我分析XXX"时使用。项目路径：/Users/maxiang/Documents/virtual/TradingAgents-main。
+description: 使用 TradingAgents 多智能体框架对 A 股/科创板股票进行完整的多维度投资分析，包括技术面、基本面、新闻情绪、多空辩论和最终决策。当用户说"分析一下XX股票"、"帮我看看XXX"、"分析一下XXX（股票代码）"、"给我分析XXX"时使用。项目路径：/Users/maxiang/Documents/virtual/TradingAgents。
 ---
 
 # A 股投资分析（TradingAgents）
 
 ## 项目环境
 
-- **项目路径**：`/Users/maxiang/Documents/virtual/TradingAgents-main`
-- **Python 环境**：conda `python312`
-- **Python 路径**：`/opt/anaconda3/envs/python312/bin/python3`
+- **项目路径**：`/Users/maxiang/Documents/virtual/TradingAgents`
+- **Python 环境**：conda 虚拟环境 `python312`（Python 3.12.9）
+- **启动方式**：`conda run --no-capture-output -n python312 python -u main.py`
 - **LLM 提供商**：MiniMax（`https://api.minimax.chat/v1`），模型 `MiniMax-M2.5`
 - **实时行情数据**：新浪财经（`sina_realtime` 内置模块，~3秒延迟，无需 API Key）
 - **历史 K 线 / 基本面**：baostock（免费）
@@ -17,14 +17,15 @@ description: 使用 TradingAgents 多智能体框架对 A 股/科创板股票进
 
 ## 激活环境的正确方式
 
-每次运行命令，**必须**在命令开头加：
+使用 **conda python312** 环境运行，每次运行命令**必须**设置：
 ```bash
-export PATH="/opt/anaconda3/envs/python312/bin:$PATH"
-export PYTHONPATH="/Users/maxiang/Documents/virtual/TradingAgents-main"
+export PYTHONPATH="/Users/maxiang/Documents/virtual/TradingAgents"
 ```
 
-> ⚠️ 不要用 `conda run -n python312 python3 -c "..."` 内嵌多行代码，会因换行符报错。
-> ✅ 应将代码写入 `/tmp/xxx.py` 文件，再用 `python3 /tmp/xxx.py` 执行。
+> ⚠️ **不要**使用项目内的 `.venv` uv 虚拟环境——该环境缺少 `langgraph` 等核心依赖，无法运行。
+> ✅ 始终使用 `conda run --no-capture-output -n python312` 来执行 Python 脚本。
+> ⚠️ 不要在命令行内嵌多行 Python 代码，会因换行符报错。
+> ✅ 应将代码写入 `/tmp/xxx.py` 文件，再用 `conda run -n python312 python /tmp/xxx.py` 执行。
 
 ## 股票代码格式
 
@@ -43,9 +44,9 @@ export PYTHONPATH="/Users/maxiang/Documents/virtual/TradingAgents-main"
 #### 方式 A：新浪实时行情（推荐，~3 秒延迟，无需 API Key）
 
 ```python
-# 直接使用项目内置模块，支持批量查询
+# 通过 conda python312 环境执行：conda run -n python312 python /tmp/xxx.py
 import sys
-sys.path.insert(0, "/Users/maxiang/Documents/virtual/TradingAgents-main")
+sys.path.insert(0, "/Users/maxiang/Documents/virtual/TradingAgents")
 from tradingagents.dataflows.sina_realtime import (
     fetch_realtime_quote,           # 批量获取，返回字典
     get_realtime_quote_str,         # 单股格式化字符串（可选五档）
@@ -126,7 +127,7 @@ for _, row in news_df.head(5).iterrows():
 
 ### 第二步：修改 main.py 配置目标股票
 
-编辑 `/Users/maxiang/Documents/virtual/TradingAgents-main/main.py`，只需改"目标股票配置"区域两行：
+编辑 `/Users/maxiang/Documents/virtual/TradingAgents/main.py`，只需改"目标股票配置"区域两行：
 
 ```python
 # ── 目标股票配置 ──────────────────────────────────
@@ -148,19 +149,19 @@ output/<代码>_<日期>_<时间戳>.md
 
 ```bash
 #!/bin/bash
-export PATH="/opt/anaconda3/envs/python312/bin:$PATH"
-export PYTHONPATH="/Users/maxiang/Documents/virtual/TradingAgents-main"
-cd /Users/maxiang/Documents/virtual/TradingAgents-main
-echo "===== 分析启动 $(date) ====="
-python3 -u main.py 2>&1
-echo "===== 分析完成 $(date) ====="
+export PYTHONPATH="/Users/maxiang/Documents/virtual/TradingAgents"
+cd /Users/maxiang/Documents/virtual/TradingAgents
+echo "===== 分析启动 $(date) =====" >> /tmp/<名称>_analysis.log
+conda run --no-capture-output -n python312 python -u main.py >> /tmp/<名称>_analysis.log 2>&1
+echo "===== 分析完成 $(date) =====" >> /tmp/<名称>_analysis.log
 ```
 
-> ⚠️ 使用 `python3 -u`（无缓冲）保证日志实时刷新。
+> ⚠️ 必须用 `conda run --no-capture-output`，才能保证输出实时写入日志文件，不要用 `conda run ... | tee` 的管道方式（会导致输出缓冲无法写入）。
+> ⚠️ 不要用 `.venv` 里的 `python3` 直接执行，缺少依赖会报 `ModuleNotFoundError: No module named 'langgraph'`。
 
-后台执行并记录日志：
+后台执行：
 ```bash
-bash /tmp/run_<名称>.sh 2>&1 | tee /tmp/<名称>_analysis.log &
+bash /tmp/run_<名称>.sh &
 ```
 
 监控进度：
@@ -187,7 +188,7 @@ wc -l /tmp/<名称>_analysis.log && tail -50 /tmp/<名称>_analysis.log
 
 **修复**：已在 `tradingagents/dataflows/akshare_news.py` 中封装，框架内部调用无需额外处理。
 
-### 问题3：conda run 带换行符失败
+### 问题3：命令行内嵌多行代码失败
 写到 `/tmp/xxx.py` 文件后再执行，不要内嵌多行代码。
 
 ### 问题4：进程卡住（日志行数不增长 + `logout failed`）
@@ -218,17 +219,16 @@ bash /tmp/run_<名称>.sh 2>&1 | tee /tmp/<名称>_analysis.log &
 
 ## ⚡ 结论摘要
 ### 最终决策：🟢 BUY / 🔴 SELL / 🟡 HOLD
-→ 执行摘要（入场价、目标价、止损、持有期、投资逻辑）
+→ Portfolio Manager 最终综合决策（执行摘要、目标价、止损、投资逻辑）
 
-### 风险管理三要素
-→ 建仓区间、止损线、仓位建议
+### 多空辩论裁决（⚠️ 去重后，仅在与最终决策内容不重复时显示）
+→ 研究员综合多空双方观点后的研判（含估值对比、分歧深度分析）
 
-### 多空辩论裁决
-→ 研究员综合多空双方观点后的最终研判
-
-### 风险讨论裁决
-→ 三方风险顾问讨论后的综合结论
+### 风险管理方案（⚠️ 去重后，仅在与多空辩论裁决内容不重复时显示）
+→ 风险顾问综合方案（仓位/止损/止盈/行动计划）
 ```
+
+> **去重机制**：`main.py` 在生成报告前会做相似度检测（阈值55%）。LLM 有时将相同内容输出到不同字段，去重后摘要区只保留不重复的字段，避免长篇重复。
 
 ### 第二部分：📋 详细分析过程
 
@@ -238,11 +238,12 @@ bash /tmp/run_<名称>.sh 2>&1 | tee /tmp/<名称>_analysis.log &
 3. 社交媒体情绪
 4. 基本面分析（盈利/成长/偿债/现金流）
 5. 多空辩论 — 多头论点
-6. 多空辩论 — 风险顾问论点
+6. 多空辩论 — 审慎顾问论点
 7. 交易员初步方案
 8. 风险讨论 — 成长型顾问
 9. 风险讨论 — 稳健型顾问
 10. 风险讨论 — 均衡型顾问
+11. 风险讨论裁决（⚠️ 若与最终决策重复，自动折叠为简短提示）
 ```
 
 > 决策标识由 `main.py` 自动生成：BUY→🟢，SELL→🔴，HOLD→🟡
@@ -257,4 +258,6 @@ bash /tmp/run_<名称>.sh 2>&1 | tee /tmp/<名称>_analysis.log &
 | 新易盛 | 300502.SZ | 2026-05-23 | HOLD |
 | 澜起科技 | 688008.SH | 2026-05-24 | HOLD |
 | 紫金矿业 | 601899.SH | 2026-05-24 | **BUY** |
-| 京东方A | 000725.SZ | 2026-06-02 | **HOLD** |
+| 京东方A | 000725.SZ | 2026-06-06 | **HOLD** |
+| 铖昌科技 | 001270.SZ | 2026-06-07 | **HOLD**（目标建仓区 120-130，止损 125） |
+| 铖昌科技 | 001270.SZ | 2026-06-14 | **BUY/HOLD**（PM: Overweight；综合: HOLD，目标价 145，止损 118，仓位 8-12%） |
